@@ -11,7 +11,8 @@ import { addDays, localDate, runDay, weekday, weekStart, type DatedRun } from '@
  *   │ level 0  │ level 1  │ ... │ level 4              │ so far     │
  *   └──────────┴──────────┴─────┴──────────────────────┴────────────┘
  *
- * Everyone starts Unarmed on launch week, and every week is folded from the
+ * Everyone starts Unarmed on launch week; anyone who signs up later starts on
+ * a Stick the week they sign up, with no credit for earlier runs. Every week is folded from the
  * stored runs on each load: nothing is saved, so the result always matches
  * the runs in the database. Finished weeks arrive as per-week counts
  * (rhythm_week_counts in migration_026); only the week in progress needs its
@@ -71,6 +72,18 @@ export interface RhythmInputs {
   weeks: Record<string, number>
   /** Individual runs covering at least the week in progress. */
   runs: RhythmRun[]
+  /** The Monday of the week they signed up, in their zone; unset means they were here from launch. */
+  signupWeek?: string
+}
+
+/** A late signup's first weapon: a Stick, rather than everything their earlier runs would have earned. */
+export const LATE_START_LEVEL = 1
+
+/** Where a runner's weapon starts: launch week Unarmed, or a Stick from the week they signed up after it. */
+export function weaponStart(inputs: Pick<RhythmInputs, 'signupWeek'>, launchWeek: string): { week: string; level: number } {
+  return inputs.signupWeek && inputs.signupWeek > launchWeek
+    ? { week: inputs.signupWeek, level: LATE_START_LEVEL }
+    : { week: launchWeek, level: 0 }
 }
 
 /** A tier's place in TIERS, by key so tiers that went through JSON still match. */
@@ -137,7 +150,8 @@ export function targetFromAverage(average: number, previousTarget: number | null
   return Math.max(1, rounded)
 }
 
-type FoldContext = RhythmInputs
+/** The inputs, plus the level a runner holds before their first folded week. */
+type FoldContext = RhythmInputs & { baseLevel?: number }
 
 /** Average weekly runs over the 6 weeks before `week`. Pre-launch weeks come from the counts. */
 function averageBefore(week: string, history: LedgerRow[], ctx: FoldContext): number {
@@ -161,7 +175,7 @@ export function foldWeek(history: LedgerRow[], week: string, ctx: FoldContext, u
   const target = targetFromAverage(avg, prev?.target ?? null)
   const state: WeekState = runs >= target ? 'on' : runs > 0 ? 'short' : 'zero'
 
-  const level = prev?.level ?? 0
+  const level = prev?.level ?? ctx.baseLevel ?? 0
   const streak = prev?.streak ?? 0
   const base = { week_start: week, runs, avg_runs: avg, target, state }
 
@@ -179,11 +193,11 @@ export function foldWeek(history: LedgerRow[], week: string, ctx: FoldContext, u
   return { ...base, level: dropped, level_before_miss: redeemable ? level : null, redeemed: false, streak: 0 }
 }
 
-/** The level a runner reaches if the week after `history` is on: redemption, or one step up. */
-export function levelIfOn(history: LedgerRow[]): number {
+/** The level a runner reaches if the week after `history` is on: redemption, or one step up from `baseLevel` before any history. */
+export function levelIfOn(history: LedgerRow[], baseLevel = 0): number {
   const pending = redeemableLevel(history)
   if (pending != null) return pending
-  return Math.min(LEVEL_CAP, (history[history.length - 1]?.level ?? 0) + 1)
+  return Math.min(LEVEL_CAP, (history[history.length - 1]?.level ?? baseLevel) + 1)
 }
 
 export function currentWeek(zone: string, now = new Date()): string {
@@ -233,10 +247,12 @@ const weeksBetween = (from: string, to: string) => Math.round((Date.parse(to) - 
 export interface RhythmTimeline {
   today: string
   week: string
-  /** Every finished week since launch, oldest first. */
+  /** Every finished week since their weapon started (launch, or signup week), oldest first. */
   history: LedgerRow[]
   /** This week so far. */
   current: LedgerRow
+  /** Their level before the first week in `history`: 0, or a Stick for a late signup. */
+  baseLevel: number
 }
 
 /** Every week since launch folded from the runs, through today; null before launch. */
@@ -244,22 +260,24 @@ export function foldTimeline(inputs: RhythmInputs, launchWeek: string, now = new
   const today = localDate(now, inputs.zone)
   const week = weekStart(today)
   if (week < launchWeek) return null
+  const start = weaponStart(inputs, launchWeek)
+  const ctx: FoldContext = { ...inputs, baseLevel: start.level }
   const history: LedgerRow[] = []
-  for (let w = launchWeek; w < week; w = addDays(w, WEEK)) {
-    history.push(foldWeek(history, w, inputs))
+  for (let w = start.week; w < week; w = addDays(w, WEEK)) {
+    history.push(foldWeek(history, w, ctx))
   }
-  return { today, week, history, current: foldWeek(history, week, inputs, today) }
+  return { today, week, history, current: foldWeek(history, week, ctx, today), baseLevel: start.level }
 }
 
 export function computeRhythm(inputs: RhythmInputs, launchWeek: string, now = new Date()): RhythmResult | null {
   const timeline = foldTimeline(inputs, launchWeek, now)
   if (!timeline) return null
-  const { today, week, history, current } = timeline
+  const { today, week, history, current, baseLevel } = timeline
   const last = history[history.length - 1]
 
   // The weapon carried into this week, which is what the raid fights with. This
   // week's hit only upgrades it once the week ends.
-  const level = last?.level ?? 0
+  const level = last?.level ?? baseLevel
   const tier = tierFor(level)
   const nextTier = TIERS[TIERS.indexOf(tier) + 1] ?? null
   const upcomingLevel = current.state === 'on' ? current.level : null
@@ -305,7 +323,7 @@ export function computeRhythm(inputs: RhythmInputs, launchWeek: string, now = ne
       tierWeeksPending: nextTier && upcomingLevel != null ? Math.max(0, Math.min(nextTier.min, upcomingLevel) - level) : 0,
       upcomingLevel,
       upgradeComing: upcomingLevel != null && TIERS.indexOf(tierFor(upcomingLevel)) > TIERS.indexOf(tier),
-      leveledUp: last != null && TIERS.indexOf(tier) > TIERS.indexOf(tierFor(history[history.length - 2]?.level ?? 0)),
+      leveledUp: last != null && TIERS.indexOf(tier) > TIERS.indexOf(tierFor(history[history.length - 2]?.level ?? baseLevel)),
       redeemAvailable,
       redeemTier: redeemLevel != null ? tierFor(redeemLevel) : null,
     },

@@ -116,6 +116,7 @@ Each runner gets one row per week in `rhythm_weeks`. Once a row is **frozen**, i
 **Ledger table.** `rhythm_weeks(athlete_id bigint, week_start date, runs int, avg_runs numeric(4,2), target int, state text check (state in ('on','short','zero')), level int check (level between 0 and 12), level_before_miss int, redeemed boolean not null default false, streak int not null, rules_version int not null, frozen_at timestamptz not null default now(), primary key (athlete_id, week_start))`.
 
 - `level` is capped at 12. Anything above that is Legendary either way.
+- **Late signups start on a Stick** (Jesse, 2026-11-29): anyone whose `user_profiles.created_at` falls after launch week starts at level 1 the week they signed up, with no credit for earlier weeks. Their target still comes from their real 6-week average. Without a signup date, a runner counts from launch.
 - `target` and `avg_runs` are stored per week, so the "round up while fading" rule and the average come straight from ledger rows.
 - `streak` is stored per week, so the dashboard never has to walk back through a long streak.
 

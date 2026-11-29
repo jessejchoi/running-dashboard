@@ -1,5 +1,5 @@
 import { supabaseAdmin } from '@/lib/supabase'
-import { addDays, localDate, validDate } from '@/lib/calendar'
+import { addDays, localDate, validDate, weekStart } from '@/lib/calendar'
 import { athleteTimezones } from '@/lib/timezone'
 import { fetchAllPages } from '@/lib/fetchAllPages'
 import { MIN_RUN_SECS, RUN_LOOKBACK_WEEKS, computeRhythm, isMonday, type RhythmInputs, type RhythmResult } from '@/lib/rhythm'
@@ -34,8 +34,14 @@ export async function loadRhythmInputs(
   const countsFrom = addDays(launchWeek, -RUN_LOOKBACK_WEEKS * 7)
   // This week in any runner's zone started at most 8 UTC days ago.
   const runsFrom = addDays(localDate(now, 'UTC'), -8)
-  const [zones, counts, runs] = await Promise.all([
+  const [zones, profiles, counts, runs] = await Promise.all([
     athleteTimezones(ids),
+    // Signup day: anyone who joined after launch starts their weapon then (see weaponStart).
+    // Fails soft: without signup days everyone counts from launch, as before.
+    supabaseAdmin.from('user_profiles').select('athlete_id, created_at').in('athlete_id', ids).then(({ data, error }) => {
+      if (error) console.error('[rhythm] signup days unavailable; weapons count from launch', error)
+      return (data ?? []) as Array<{ athlete_id: number; created_at: string | null }>
+    }),
     fetchAllPages<{ athlete_id: number; week_start: string; runs: number }>(() => supabaseAdmin
       .rpc('rhythm_week_counts', { p_athletes: ids, p_from: countsFrom, p_min_secs: MIN_RUN_SECS })
       .order('athlete_id')
@@ -52,6 +58,10 @@ export async function loadRhythmInputs(
 
   const inputs: Record<number, RhythmInputs> = {}
   for (const id of ids) inputs[id] = { zone: zones[id], weeks: {}, runs: [] }
+  for (const p of profiles) {
+    const input = inputs[p.athlete_id]
+    if (input && p.created_at) input.signupWeek = weekStart(localDate(new Date(p.created_at), input.zone))
+  }
   for (const row of counts) {
     const input = inputs[row.athlete_id]
     if (input) input.weeks[row.week_start] = row.runs

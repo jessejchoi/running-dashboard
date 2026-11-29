@@ -37,14 +37,15 @@ interface MemberOptions {
   joined?: string
   zone?: string
   settledThrough?: string | null
+  signupWeek?: string
 }
 
 /** A member whose weeks are folded from `counts` (per week from PRE) as of `now`. */
-function member(id: number, name: string, counts: number[], now: Date, { joined = '2026-01-01', zone = ZONE, settledThrough = null }: MemberOptions = {}): RaidMemberInput {
+function member(id: number, name: string, counts: number[], now: Date, { joined = '2026-01-01', zone = ZONE, settledThrough = null, signupWeek }: MemberOptions = {}): RaidMemberInput {
   const all = runs(counts, zone)
-  const timeline = foldTimeline({ zone, weeks: weekCounts(all, zone), runs: all }, LAUNCH, now)!
+  const timeline = foldTimeline({ zone, weeks: weekCounts(all, zone), runs: all, signupWeek }, LAUNCH, now)!
   const earlyWeeks = Object.fromEntries(counts.slice(0, 6).map((n, i) => [addDays(PRE, i * 7), n]))
-  return { athlete_id: id, name, joinedDay: joined, history: timeline.history, current: timeline.current, settledThrough, earlyWeeks }
+  return { athlete_id: id, name, joinedDay: joined, history: timeline.history, baseLevel: timeline.baseLevel, current: timeline.current, settledThrough, earlyWeeks }
 }
 
 // Six pre-launch weeks at 3 runs sets everyone's target to 3.
@@ -139,6 +140,14 @@ describe('raidWeek', () => {
       member(4, 'Sari', [...BASE, 3, 1, 3], now),
     ], RAID)
     expect(week).toMatchObject({ required: 2, landed: true, damage: 2 })
+  })
+
+  it('has a late signup fight with a Stick in their first week, whatever they ran before', () => {
+    const week2 = addDays(RAID, 7)
+    const mid = at('2026-10-21')
+    const late = member(2, 'Charles', [...BASE, 7, 7, 7], mid, { signupWeek: week2, joined: '2026-10-18' })
+    const week = raidWeek([member(1, 'Ana', [...BASE, 3, 3, 3], mid), late], week2)
+    expect(week.eligible.find(f => f.name === 'Charles')).toMatchObject({ tierBefore: { key: 'stick' }, powerIfOn: 1 })
   })
 
   it('picks the MVP by power, then streak, then name', () => {

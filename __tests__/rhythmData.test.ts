@@ -80,7 +80,7 @@ describe('loadRhythmInputs', () => {
       { athlete_id: 2, week_start: '2026-10-12', runs: 1 },
     ])
     const runsChain = page([run(1, '2026-10-13'), run(2, '2026-10-13'), run(2, '2026-10-14')])
-    tables({ rhythm_week_counts: [counts], activities: [runsChain] })
+    tables({ user_profiles: [page([])], rhythm_week_counts: [counts], activities: [runsChain] })
 
     const inputs = await loadRhythmInputs([1, 2], LAUNCH, NOW)
 
@@ -98,6 +98,7 @@ describe('loadRhythmInputs', () => {
     const weeks = Array.from({ length: 500 }, () => ({ athlete_id: 1, week_start: LAUNCH, runs: 1 }))
     const many = Array.from({ length: 500 }, () => run(1, '2026-10-13'))
     tables({
+      user_profiles: [page([])],
       rhythm_week_counts: [page(weeks), page(weeks.slice(0, 3))],
       activities: [page(many), page(many), page(many.slice(0, 20))],
     })
@@ -107,8 +108,26 @@ describe('loadRhythmInputs', () => {
   })
 
   it('rethrows a read error, for instance before migration 026 is applied', async () => {
-    tables({ rhythm_week_counts: [createQueryChain({ data: null, error: { code: 'PGRST202' } })], activities: [page([])] })
+    tables({ user_profiles: [page([])], rhythm_week_counts: [createQueryChain({ data: null, error: { code: 'PGRST202' } })], activities: [page([])] })
     await expect(loadRhythmInputs([1], LAUNCH, NOW)).rejects.toEqual({ code: 'PGRST202' })
+  })
+
+  it("sets a signup week, in the runner's zone, from their profile", async () => {
+    tables({
+      user_profiles: [page([{ athlete_id: 1, created_at: '2026-11-15T20:00:00Z' }, { athlete_id: 2, created_at: null }])],
+      rhythm_week_counts: [page([])],
+      activities: [page([])],
+    })
+    const inputs = await loadRhythmInputs([1, 2], LAUNCH, NOW)
+    // Sunday 20:00 UTC is Monday morning in Jakarta: the week of Nov 16.
+    expect(inputs[1].signupWeek).toBe('2026-11-16')
+    expect(inputs[2].signupWeek).toBeUndefined()
+  })
+
+  it('counts everyone from launch if the signup read fails', async () => {
+    tables({ user_profiles: [createQueryChain({ data: null, error: { code: '42703' } })], rhythm_week_counts: [page([])], activities: [page([])] })
+    const inputs = await loadRhythmInputs([1], LAUNCH, NOW)
+    expect(inputs[1].signupWeek).toBeUndefined()
   })
 
   it('short-circuits an empty id list without touching the database', async () => {
@@ -127,13 +146,13 @@ describe('loadRhythmSummaries', () => {
 
   it('computes each runner live, and null before launch week', async () => {
     vi.stubEnv('RHYTHM_LAUNCH_WEEK', LAUNCH)
-    tables({ rhythm_week_counts: [page([{ athlete_id: 1, week_start: LAUNCH, runs: 1 }])], activities: [page([run(1, LAUNCH)])] })
+    tables({ user_profiles: [page([])], rhythm_week_counts: [page([{ athlete_id: 1, week_start: LAUNCH, runs: 1 }])], activities: [page([run(1, LAUNCH)])] })
     const live = await loadRhythmSummaries([1, 2], new Date('2026-10-07T05:00:00Z'))
     expect(live!.launchWeek).toBe(LAUNCH)
     expect(live!.byAthlete[1]).toMatchObject({ seasonWeek: 1, thisWeek: { runs: 1 } })
     expect(live!.byAthlete[2]).toMatchObject({ seasonWeek: 1, thisWeek: { runs: 0 } })
 
-    tables({ rhythm_week_counts: [page([])], activities: [page([])] })
+    tables({ user_profiles: [page([])], rhythm_week_counts: [page([])], activities: [page([])] })
     expect(await loadRhythmSummaries([1], new Date('2026-10-01T05:00:00Z'))).toMatchObject({ launchWeek: LAUNCH, byAthlete: { 1: null } })
   })
 
@@ -141,7 +160,7 @@ describe('loadRhythmSummaries', () => {
     vi.stubEnv('RHYTHM_LAUNCH_WEEK', LAUNCH)
     // Six pre-launch weeks at 3 set the target to 3; launch week's 3 runs make it a hit.
     const weeks = [0, 1, 2, 3, 4, 5, 6].map(i => ({ athlete_id: 1, week_start: addDaysIso('2026-08-24', i * 7), runs: 3 }))
-    tables({ rhythm_week_counts: [page(weeks)], activities: [page([])] })
+    tables({ user_profiles: [page([])], rhythm_week_counts: [page(weeks)], activities: [page([])] })
     const result = await loadRhythmSummaries([1], new Date('2026-11-02T05:00:00Z'))
     expect(result!.byAthlete[1]!.history[0]).toEqual({ week: LAUNCH, state: 'on', runs: 3, target: 3 })
   })

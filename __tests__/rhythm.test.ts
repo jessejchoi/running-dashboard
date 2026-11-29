@@ -9,6 +9,7 @@ import {
   weekCounts,
   targetFromAverage,
   tierFor,
+  weaponStart,
   type RhythmInputs,
   type RhythmRun,
 } from '@/lib/rhythm'
@@ -233,6 +234,37 @@ describe('level-up and progress to the next level', () => {
   it('has nothing pending while the target is still open', () => {
     const r = computeRhythm(inputs(weeks(PRE, [3, 3, 3, 3, 3, 3, 1])), LAUNCH, at(addDays(LAUNCH, 2)))!
     expect(r.weapon).toMatchObject({ leveledUp: false, tier: { key: 'unarmed' }, upcomingLevel: null, upgradeComing: false, tierWeeksDone: 0, tierWeeksPending: 0, tierWeeksTotal: 1 })
+  })
+})
+
+describe('late signups', () => {
+  const SIGNUP = addDays(LAUNCH, 5 * 7) // signed up five weeks after launch
+  // Every week since well before launch on target: a launch-day member would have a Sword by now.
+  const busy = { ...inputs(weeks(PRE, Array(6 + 7).fill(3))), signupWeek: SIGNUP }
+
+  it('starts on a Stick the week they sign up, with no credit for earlier weeks', () => {
+    expect(weaponStart(busy, LAUNCH)).toEqual({ week: SIGNUP, level: 1 })
+    const firstWeek = computeRhythm(busy, LAUNCH, at(addDays(SIGNUP, 2)))!
+    expect(firstWeek.weapon).toMatchObject({ level: 1, tier: { key: 'stick' }, leveledUp: false, upcomingLevel: 2 })
+    expect(firstWeek.streak).toBe(1) // this week only
+    expect(firstWeek.history).toEqual([])
+    // Targets still come from their real recent runs.
+    expect(firstWeek.target).toBe(3)
+    // One finished on-week later: a Dagger.
+    const nextWeek = computeRhythm(busy, LAUNCH, at(addDays(SIGNUP, 9)))!
+    expect(nextWeek.weapon).toMatchObject({ level: 2, tier: { key: 'dagger' }, leveledUp: true })
+  })
+
+  it('drops a late Stick to Unarmed on a first-week miss, and lets them win it back', () => {
+    const missed = { ...inputs(weeks(PRE, [...Array(6 + 5).fill(3), 1, 3])), signupWeek: SIGNUP }
+    const r = computeRhythm(missed, LAUNCH, at(addDays(SIGNUP, 7)))! // Monday after: one run so far, target still open
+    expect(r.weapon).toMatchObject({ level: 0, redeemAvailable: true, redeemTier: { key: 'stick' } })
+  })
+
+  it('leaves anyone here by launch week alone', () => {
+    expect(weaponStart({ signupWeek: addDays(LAUNCH, -14) }, LAUNCH)).toEqual({ week: LAUNCH, level: 0 })
+    expect(weaponStart({ signupWeek: LAUNCH }, LAUNCH)).toEqual({ week: LAUNCH, level: 0 })
+    expect(weaponStart({}, LAUNCH)).toEqual({ week: LAUNCH, level: 0 })
   })
 })
 

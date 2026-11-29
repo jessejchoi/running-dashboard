@@ -91,13 +91,15 @@ export interface RaidMemberInput {
   name: string
   /** The day they joined the group, in the group's zone. */
   joinedDay: string
-  /** Finished weeks since launch, oldest first. */
+  /** Finished weeks since their weapon started (launch, or a late signup's first week), oldest first. */
   history: LedgerRow[]
+  /** Level before the first week in `history`: 0, or a Stick for a late signup. */
+  baseLevel?: number
   /** Their week in progress. */
   current: LedgerRow
   /** Latest week past its grace period for late uploads, or null when none is yet. */
   settledThrough: string | null
-  /** Runs in weeks before launch, where the loaded runs reach back that far. */
+  /** Runs in weeks before their history starts, where the loaded runs reach back that far. */
   earlyWeeks?: Record<string, number>
 }
 
@@ -116,6 +118,7 @@ interface MemberWeek {
 
 /** One member's row for a group week, or null before their history starts. */
 function memberWeek(m: RaidMemberInput, week: string): MemberWeek | null {
+  const base = m.baseLevel ?? 0
   const i = m.history.findIndex(r => r.week_start === week)
   if (i >= 0) {
     const row = m.history[i]
@@ -126,9 +129,9 @@ function memberWeek(m: RaidMemberInput, week: string): MemberWeek | null {
       runs: row.runs,
       target: row.target,
       state: row.state,
-      levelBefore: before[before.length - 1]?.level ?? 0,
+      levelBefore: before[before.length - 1]?.level ?? base,
       level: row.level,
-      levelIfOn: levelIfOn(before),
+      levelIfOn: levelIfOn(before, base),
       streak: row.streak,
       redeemNext: redeemableLevel(m.history.slice(0, i + 1)) != null,
     }
@@ -141,16 +144,16 @@ function memberWeek(m: RaidMemberInput, week: string): MemberWeek | null {
       runs: m.current.runs,
       target: m.current.target,
       state: m.current.state,
-      levelBefore: last?.level ?? 0,
-      level: m.current.state === 'on' ? m.current.level : last?.level ?? 0,
-      levelIfOn: levelIfOn(m.history),
+      levelBefore: last?.level ?? base,
+      level: m.current.state === 'on' ? m.current.level : last?.level ?? base,
+      levelIfOn: levelIfOn(m.history, base),
       streak: m.current.state === 'on' ? m.current.streak : last?.streak ?? 0,
       redeemNext: false,
     }
   }
   // Their zone hasn't reached this Monday yet: nothing run, nothing changed.
   if (week > m.current.week_start) {
-    const level = m.current.state === 'on' ? m.current.level : last?.level ?? 0
+    const level = m.current.state === 'on' ? m.current.level : last?.level ?? base
     return { open: true, settled: false, runs: 0, target: m.current.target, state: 'zero', levelBefore: level, level, levelIfOn: Math.min(LEVEL_CAP, level + 1), streak: 0, redeemNext: false }
   }
   return null
@@ -466,7 +469,7 @@ export function computeRaid({ members, groupZone, createdDay, rhythmLaunchWeek, 
     const fighter = thisWeek.eligible.find(f => f.athlete_id === m.athlete_id)
     const w = memberWeek(m, week)
     const on = w?.state === 'on'
-    const level = w ? w.levelBefore : m.history[m.history.length - 1]?.level ?? 0
+    const level = w ? w.levelBefore : m.history[m.history.length - 1]?.level ?? m.baseLevel ?? 0
     return {
       athlete_id: m.athlete_id,
       name: m.name,

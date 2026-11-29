@@ -8,7 +8,7 @@ import { speedToPace, paceUnitLabel, distanceUnitLabel, metersToMiles, computeSt
 import { getBestChallengeEffort } from '@/lib/challengeUtils'
 import { useUnit } from '@/lib/unit-context'
 import { Avatar, RunTypeDot, type Group, type Member, type LeaderboardRun, type Challenge, type TrainingLoad, formatTime } from '@/components/GroupShared'
-import GroupCoachTab from '@/components/GroupCoachTab'
+import GroupAwards from '@/components/GroupAwards'
 import GroupMessageBoard from '@/components/GroupMessageBoard'
 import type { BriefingContent } from '@/app/api/groups/[id]/coach/briefing/route'
 
@@ -269,7 +269,7 @@ function summarizePastChallenge(
 
 export default function GroupDashboardTab({
   group, leaderboardRuns, members, memberTrainingLoads, myRole, myAthleteId, initialChallenges,
-  onKickMember, onUpdateMemberRole, initialBriefing, initialBriefingMeta, today,
+  onKickMember, onUpdateMemberRole, initialBriefing, today,
 }: Props) {
   const { unit } = useUnit()
   const label = distanceUnitLabel(unit)
@@ -788,11 +788,8 @@ export default function GroupDashboardTab({
 
 
 
-      {/* RDCoach */}
-      <div>
-        <h2 className="font-display font-bold text-base text-[#6b7280] uppercase tracking-widest mb-4">RDCoach</h2>
-        <GroupCoachTab groupId={group.id} myRole={myRole} members={members} initialBriefing={initialBriefing} initialBriefingMeta={initialBriefingMeta} />
-      </div>
+      {/* Awards */}
+      <GroupAwards groupId={group.id} members={members} initialBriefing={initialBriefing} />
 
       {/* Leaderboard */}
       <div>

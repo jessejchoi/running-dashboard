@@ -26,6 +26,7 @@ export default function Nav() {
   const isPending = pendingHref !== null && pendingHref !== path
 
   function handleNavClick(href: string) {
+    if (href === '/groups' && path.startsWith('/group/')) window.dispatchEvent(new Event('rundash:group-home'))
     if (href === path) return
     setPendingHref(href)
     // No e.preventDefault() — let <Link> navigate natively so loading.tsx

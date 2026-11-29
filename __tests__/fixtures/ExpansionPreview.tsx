@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import ExpectedEstimates from '@/components/ExpectedEstimates'
 import GoalsSection from '@/components/GoalsSection'
 import TrainingGoals from '@/components/TrainingGoals'
-import GroupCoachTab from '@/components/GroupCoachTab'
+import GroupAwards from '@/components/GroupAwards'
 import ActivityLog from '@/components/ActivityLog'
 const goals: any[] = [
   {
@@ -138,7 +138,7 @@ export default function Preview() {
             <ExpectedEstimates estimates={estimates} />
           </>
         ) : tab === 'coach' ? (
-          <GroupCoachTab groupId="fixture" myRole="member" members={coachMembers} initialBriefing={briefing} />
+          <GroupAwards groupId="fixture" members={coachMembers} initialBriefing={briefing} />
         ) : (
           <ActivityLog
             initial={{ items: runs, nextCursor: 'older' }}

@@ -28,16 +28,22 @@ interface Props {
   memberEstimates?: Record<number, Record<string, number>>   // server-side snapshot cache (initial paint)
   /** The viewer's local date. */
   today: string
-  /** Tab to open on (from ?tab=); Raid unless ?tab=dashboard. */
+  /** Tab to open on (from ?tab=); Home unless ?tab=raid. */
   initialTab?: 'dashboard' | 'raid'
 }
 
 export default function GroupPageClient({
   group, members, recentRuns, leaderboardRuns, initialChallenges, myRole, inviteUrl, myAthleteId, isPrimaryGroup = false, memberTrainingLoads, allGroups,
-  initialBriefing, initialBriefingMeta, memberEstimates: initialMemberEstimates = {}, today, initialTab = 'raid',
+  initialBriefing, initialBriefingMeta, memberEstimates: initialMemberEstimates = {}, today, initialTab = 'dashboard',
 }: Props) {
   const [copied, setCopied] = useState(false)
   const [tab, setTab] = useState<'dashboard' | 'raid' | 'feed' | 'goals'>(initialTab)
+  // Tapping Group in the nav while already here goes back to Home.
+  useEffect(() => {
+    const goHome = () => setTab('dashboard')
+    window.addEventListener('rundash:group-home', goHome)
+    return () => window.removeEventListener('rundash:group-home', goHome)
+  }, [])
   const [memberEstimates, setMemberEstimates] = useState(initialMemberEstimates)
   const [pendingEstimates, setPendingEstimates] = useState(() => members.filter(m => !(m.athlete_id in initialMemberEstimates)).map(m => m.athlete_id))
   const [estimateError, setEstimateError] = useState(false)
